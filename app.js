@@ -3,7 +3,7 @@
    كنّاشة — الواجهة · تابِعْ وأَنجِزْ
    تعمل من الجهاز أولاً، وتزامن مع الخادم في الخلفية
    ═══════════════════════════════════════════ */
-const VERSION = '1.1.0';
+const VERSION = '1.2.1';
 
 /* ── أدوات ── */
 const $ = (s, r = document) => r.querySelector(s);
@@ -216,7 +216,7 @@ function setSync(s) {
 }
 async function reauth() {
   if (S.bio && S.bio.deviceToken) {
-    try { const r = await api('bioLogin', S.bio); S.token = r.token; store.set('token', S.token); return sync(); } catch (e) {}
+    try { const r = await api('bioLogin', S.bio); S.token = r.token; store.set('token', S.token); saveSwCfg(); return sync(); } catch (e) {}
   }
   S.token = ''; store.del('token'); S.entered = false; renderLogin();
 }
@@ -560,7 +560,10 @@ function vReports() {
 function vSettings() {
   const st = S.settings, last = store.get('lastSync', 0);
   afterRender = async () => {
-    if (!S.bioOk) { S.bioOk = await bioAvailable() ? 'yes' : 'no'; if (S.view === 'settings') softRender(); }
+    let changed = false;
+    if (!S.bioOk) { S.bioOk = await bioAvailable() ? 'yes' : 'no'; changed = true; }
+    const ps = await pushStatus(); if (ps !== S.pushSt) { S.pushSt = ps; changed = true; }
+    if (changed && S.view === 'settings') softRender();
   };
   const row = (inner) => `<div style="padding:14px 0;border-top:1px solid var(--line2);display:flex;flex-direction:column;gap:10px">${inner}</div>`;
   const sec = (title, body) => `<section class="card" style="padding:4px 18px 8px"><h2 class="h2" style="font-size:17px;margin:14px 0 2px">${title}</h2>${body}</section>`;
@@ -574,13 +577,18 @@ function vSettings() {
     ${row(`<div class="grid2"><button class="btn ghost" data-act="chpw" style="min-height:46px;font-size:14px">تغيير كلمة المرور</button><button class="btn danger" data-act="logout" style="min-height:46px;font-size:14px">${ic('out')}تسجيل الخروج</button></div>`)}
   `)}
   ${sec('التنبيهات', `
+    ${row(pushRow())}
     ${row(`<label class="field"><span class="label">${ic('mail')} الإيميل الذي تصله التذكيرات</span><div class="row"><input class="input" id="s-email" type="email" inputmode="email" value="${esc(st.email || '')}" placeholder="name@example.com" dir="ltr"><button class="pill" data-act="savemail">حفظ</button></div></label>`)}
     ${row(`<div class="field"><span class="label">${ic('tg')} تليجرام ${st.tgLinked ? `<b style="color:var(--sage-ink)">· مربوط${st.tgName ? ' مع ' + esc(st.tgName) : ''}</b>` : st.tgHasToken ? '<b style="color:var(--clay-ink)">· بانتظار /start</b>' : ''}</span>
       <div class="row"><input class="input" id="s-tg" type="password" placeholder="${st.tgHasToken ? '•••••• (محفوظ)' : '123456789:AAH…'}" dir="ltr" autocomplete="off"><button class="pill" data-act="savetg">حفظ</button></div>
-      <span class="hint">${st.tgLinked ? 'تصلك التذكيرات والملخص على تليجرام، ويمكنك محادثة البوت: اكتب «اليوم» أو «+ مهمة جديدة».' : 'أنشئ بوتاً من @BotFather، الصق رمزه هنا، ثم افتح البوت واضغط «Start»، وخلال دقيقة يُربط تلقائياً.'}</span></div>`)}
+      <span class="hint">${st.tgLinked ? 'تصلك التذكيرات والملخص على تليجرام، ويمكنك محادثة البوت: اكتب «اليوم» أو «+ مهمة جديدة».'
+        : st.tgHasToken ? `الرمز محفوظ. افتح ${st.tgBot ? `<a href="https://t.me/${esc(st.tgBot)}" target="_blank" rel="noopener" style="color:var(--sage-ink);font-weight:600" dir="ltr">@${esc(st.tgBot)}</a>` : 'البوت'} وأرسل له أي رسالة، ثم اضغط «تحقّق».`
+        : 'أنشئ بوتاً من @BotFather، الصق رمزه هنا واضغط حفظ، ثم افتح البوت وأرسل له أي رسالة.'}</span>
+      ${st.tgHasToken && !st.tgLinked ? `<button class="pill" style="align-self:flex-start" data-act="tgcheck">${ic('sync')}تحقّق من الربط</button>` : ''}</div>`)}
     ${row(`<div class="field"><span class="label">${ic('bell')} إشعارات الجوال (ntfy)</span>
       <div class="row"><code class="input" style="display:flex;align-items:center;font-size:14px;overflow:auto" dir="ltr">${esc(st.ntfyTopic || '—')}</code><button class="pill" data-act="copy" data-v="${esc(st.ntfyTopic || '')}" aria-label="نسخ">${ic('copy')}</button></div>
-      <span class="hint">حمّل تطبيق ntfy من App Store، ثم اضغط + والصق اسم الموضوع أعلاه واشترك.</span></div>`)}
+      <span class="hint">اختياري. إشعارات كنّاشة المباشرة أعلاه تغني عنه.</span>
+      <button class="switch-row" role="switch" aria-checked="${!st.ntfyOff}" data-act="ntfytoggle" style="padding:4px 0 0"><span style="flex:1;font-size:14px">الإرسال إلى ntfy</span><span class="switch"></span></button></div>`)}
     ${row(`<button class="btn ghost" data-act="testnotify">${ic('bell')}أرسل تنبيهاً تجريبياً</button>`)}
   `)}
   ${sec('الجهات', `${S.entities.map((e, i) => row(`<div class="row"><span style="width:12px;height:36px;border-radius:4px;background:${e.color};flex-shrink:0"></span>
@@ -818,6 +826,7 @@ function enter() {
     setInterval(() => { if (document.visibilityState === 'visible') sync(); }, 60000);
   }
   S.unlocked = true;
+  saveSwCfg();
   const h = (location.hash || '').slice(1);
   go(h === 'notebook' && !S.nbId ? 'notebooks' : h || 'home');
 }
@@ -904,7 +913,18 @@ const ACT = {
     try { await api('saveSettings', { [k]: v }); } catch (e) { S.settings[k] = !v; el.setAttribute('aria-checked', !v); toast(e.message); }
   },
   savemail: () => saveSetting({ email: $('#s-email').value.trim() }, 'حُفظ الإيميل ✓'),
-  savetg: () => { const v = $('#s-tg').value.trim(); if (!v) return toast('الصق رمز البوت أولاً'); saveSetting({ tgToken: v }, 'حُفظ الرمز ✓ افتح البوت واضغط Start'); },
+  savetg: () => {
+    const v = $('#s-tg').value.replace(/[\s\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, '');
+    if (!v) return toast('الصق رمز البوت أولاً');
+    if (!/^\d{6,12}:[\w-]{30,40}$/.test(v)) return toast('شكل الرمز غير صحيح: أرقام ثم : ثم 35 خانة من حروف وأرقام', null, null, 6000);
+    toast('جارٍ التحقق من الرمز…', null, null, 15000);
+    saveSetting({ tgToken: v }, 'الرمز صحيح ✓ افتح البوت وأرسل له أي رسالة');
+  },
+  tgcheck: async el => {
+    el.disabled = true;
+    try { const s = await api('tgCheck'); delete s.entities; S.settings = Object.assign(S.settings, s); store.set('settings', S.settings); render(); toast(s.tgLinked ? 'تم الربط ✓' : 'لم تصل رسالة بعد، أرسل للبوت أي رسالة ثم حاول'); }
+    catch (e) { toast(e.message); el.disabled = false; }
+  },
   saveents: () => {
     const list = S.entities.map(e => Object.assign({}, e));
     document.querySelectorAll('[data-ent]').forEach(i => { list[+i.dataset.ent][i.dataset.k] = i.value.trim() || list[+i.dataset.ent][i.dataset.k]; });
@@ -914,7 +934,7 @@ const ACT = {
   copy: async el => { try { await navigator.clipboard.writeText(el.dataset.v); toast('نُسخ ✓'); } catch (e) { toast(el.dataset.v); } },
   testnotify: async el => {
     el.disabled = true;
-    try { const r = await api('testNotify'); toast(Object.entries(r).map(([k, v]) => ({ telegram: 'تليجرام', email: 'الإيميل', ntfy: 'ntfy' }[k] + ': ' + v)).join(' · '), null, null, 6000); }
+    try { const r = await api('testNotify'); toast(Object.entries(r).map(([k, v]) => (({ push: 'إشعار الجوال', telegram: 'تليجرام', email: 'الإيميل', ntfy: 'ntfy' }[k] || k) + ': ' + v)).join(' · '), null, null, 6000); }
     catch (e) { toast(e.message); }
     el.disabled = false;
   },
@@ -1034,7 +1054,7 @@ document.addEventListener('submit', async e => {
       if (!S.bio && await bioAvailable()) setTimeout(offerBio, 600);
     } else if (f.id === 'f-chpw') {
       const r = await api('changePassword', { oldPassword: $('#pw-old').value, newPassword: $('#pw-new').value });
-      S.token = r.token; store.set('token', S.token); closeSheet(); toast('تم تغيير كلمة المرور ✓');
+      S.token = r.token; store.set('token', S.token); saveSwCfg(); closeSheet(); toast('تم تغيير كلمة المرور ✓');
     }
   } catch (err) { toast(err.message, null, null, 5000); }
   finally { busy(false); }
@@ -1499,6 +1519,73 @@ function demoSeedNotebooks() {
   it(inbox, { type: 'note', text: 'فكرة: مسابقة شهرية لأفضل فصل في الانضباط.', source: 'voice', createdAt: hrs(20) });
   it(inbox, { type: 'note', text: 'الاتصال بالبنك بخصوص تحديث صلاحيات الحساب.', source: 'telegram', createdAt: hrs(4) });
 }
+
+
+/* ═══════════ إشعارات الجوال المباشرة ═══════════ */
+const isStandalone = () => window.navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+const isIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent);
+async function saveSwCfg() {
+  try {
+    if (!('caches' in window) || S.demo) return;
+    const c = await caches.open('kunnasha-cfg'), old = await c.match('cfg');
+    let o = {}; if (old) { try { o = await old.json(); } catch (e) {} }
+    o.server = S.server; o.token = S.token;
+    await c.put('cfg', new Response(JSON.stringify(o), { headers: { 'Content-Type': 'application/json' } }));
+  } catch (e) {}
+}
+async function pushStatus() {
+  if (S.demo) return 'demo';
+  const ok = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+  if (!ok) return isIOS() && !isStandalone() ? 'install' : 'unsupported';
+  if (Notification.permission === 'denied') return 'denied';
+  try { const reg = await navigator.serviceWorker.getRegistration(); const sub = reg && await reg.pushManager.getSubscription(); return sub ? 'on' : 'off'; }
+  catch (e) { return 'off'; }
+}
+function pushRow() {
+  const st = S.pushSt || 'off';
+  const msg = {
+    on: '<b style="color:var(--sage-ink)">مفعّلة على هذا الجهاز ✓</b>',
+    off: 'تصلك التذكيرات من كنّاشة نفسها كأي تطبيق، دون تطبيق إضافي.',
+    install: 'تعمل بعد تثبيت كنّاشة: من Safari اضغط مشاركة ⬆️ ← «إضافة إلى الشاشة الرئيسية»، ثم افتحها من أيقونتها وارجع هنا.',
+    denied: 'الإشعارات مرفوضة. فعّلها من: الإعدادات ← الإشعارات ← كنّاشة، ثم ارجع هنا.',
+    unsupported: 'هذا المتصفح لا يدعم الإشعارات. على آيفون يلزم iOS 16.4 أو أحدث، والتشغيل من أيقونة الشاشة الرئيسية.',
+    demo: 'تعمل في منصتك الحقيقية بعد ربط الخادم وتثبيتها على الشاشة الرئيسية.'
+  }[st];
+  return `<div class="field"><div class="between"><span class="row">${ic('bell')}<b style="font-weight:600">إشعارات كنّاشة على الجوال</b></span>
+    ${st === 'on' ? `<button class="pill" data-act="pushoff">إيقاف</button>` : st === 'off' ? `<button class="pill" style="--c:var(--ink)" aria-pressed="true" data-act="pushon">تفعيل</button>` : ''}</div>
+    <span class="hint">${msg}</span>
+    ${st === 'on' ? `<button class="link" data-act="pushtest" style="align-self:flex-start;padding:0">أرسل إشعاراً تجريبياً</button>` : ''}</div>`;
+}
+Object.assign(ACT, {
+  pushon: async el => {
+    el.disabled = true;
+    try {
+      if (Notification.permission !== 'granted') {
+        const perm = await Notification.requestPermission();
+        if (perm !== 'granted') throw new Error(perm === 'denied' ? 'رُفض الإذن، فعّله من إعدادات الجوال' : 'لم يُمنح الإذن');
+      }
+      const reg = await navigator.serviceWorker.ready;
+      const { publicKey } = await api('pushKey');
+      const oldSub = await reg.pushManager.getSubscription();
+      if (oldSub) { try { await oldSub.unsubscribe(); } catch (e) {} }
+      const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64u.dec(publicKey) });
+      await api('pushSubscribe', { sub: sub.toJSON(), device: deviceLabel() });
+      await saveSwCfg();
+      S.pushSt = 'on'; render();
+      toast('تم التفعيل ✓ سيصلك إشعار تجريبي خلال لحظات', null, null, 5000);
+      api('pushTest').catch(() => {});
+    } catch (e) { toast(e.message || 'تعذّر التفعيل', null, null, 6000); el.disabled = false; S.pushSt = await pushStatus(); }
+  },
+  pushoff: async () => {
+    try {
+      const reg = await navigator.serviceWorker.getRegistration(), sub = reg && await reg.pushManager.getSubscription();
+      if (sub) { api('pushUnsubscribe', { endpoint: sub.endpoint }).catch(() => {}); await sub.unsubscribe(); }
+    } catch (e) {}
+    S.pushSt = 'off'; render(); toast('أُوقفت إشعارات هذا الجهاز');
+  },
+  pushtest: async () => { try { const r = await api('pushTest'); toast('أُرسل: ' + r.push); } catch (e) { toast(e.message); } },
+  ntfytoggle: () => saveSetting({ ntfyOff: !S.settings.ntfyOff }, S.settings.ntfyOff ? 'عاد الإرسال إلى ntfy' : 'أُوقف الإرسال إلى ntfy')
+});
 
 /* ── الانطلاق ── */
 (function boot() {
